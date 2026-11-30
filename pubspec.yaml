@@ -3,7 +3,7 @@ name: statistics_attendance
 description: "Statistics Department Attendance Management Application"
 publish_to: 'none'
 
-version: 1.0.1+2
+version: 1.0.9+13
 
 environment:
   sdk: ^3.14.0
@@ -11,6 +11,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
 
   flutter_localizations:
     sdk: flutter
@@ -26,6 +27,8 @@ dependencies:
   path_provider: ^2.1.6
   open_filex: ^5.0.0
   http: ^1.6.0
+  image_picker: ^1.2.4
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

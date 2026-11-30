@@ -1,7 +1,8 @@
+
 {
-  "version": "1.0.1",
-  "build_number": 2,
-  "apk_url": "https://statistics-attendence.web.app/downloads/statistics_attendance.apk",
-  "release_notes": "Attendance application update with automatic update checking.",
+  "version": "1.1.0",
+  "build_number": 14,
+  "apk_url": "https://github.com/paulronit111-boop/Attendance-Manager-Main/releases/download/v1.1.0%2B14/app-release.apk",
+  "release_notes": "Added academic calendar, teacher management, student attendance search, syllabus resources, improved attendance management, and bug fixes.",
   "force_update": false
 }

@@ -1,9 +1,7 @@
-
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SupabaseConfig {
-  static const String supabaseUrl =
-      'https://ozwflasypxvknwhhpavb.supabase.co';
+  static const String supabaseUrl = 'https://ozwflasypxvknwhhpavb.supabase.co';
 
   static const String supabasePublishableKey =
       'sb_publishable_eTuayPXgd00hnHSjYk1mgA_GvCAyS6N';
@@ -15,6 +13,5 @@ class SupabaseConfig {
     );
   }
 
-  static SupabaseClient get client =>
-      Supabase.instance.client;
+  static SupabaseClient get client => Supabase.instance.client;
 }

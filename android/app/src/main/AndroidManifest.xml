@@ -1,8 +1,11 @@
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Required for Supabase and internet connectivity -->
+    <!-- Internet permission for Supabase and connectivity -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Permission to request installation of APK updates -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <application
         android:label="statistics_attendance"

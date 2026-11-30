@@ -8,19 +8,35 @@ class ClassRecordsScreen extends StatefulWidget {
   const ClassRecordsScreen({super.key});
 
   @override
-  State<ClassRecordsScreen> createState() =>
-      _ClassRecordsScreenState();
+  State<ClassRecordsScreen> createState() => _ClassRecordsScreenState();
 }
 
 class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
   final supabase = SupabaseConfig.client;
 
-  final teachers = ['SC', 'SG', 'MHB', 'BB', 'RP'];
+  final teachers = ['SC', 'SG', 'MHB', 'BB', 'RP', 'DK'];
+
+  // Display full teacher names while keeping short codes in Supabase.
+  final Map<String, String> teacherNames = {
+    'SC': 'Santanu Choudhury',
+    'SG': 'Sankar Goswami',
+    'MHB': 'Muqutadir Hussain Barbhuiya',
+    'BB': 'Bireshwar Bhattacharjee',
+    'RP': 'Ronit Paul',
+    'DK': 'Debasis Kar',
+  };
+
+  String getTeacherName(String? code) {
+    if (code == null || code.isEmpty) return 'Unknown Teacher';
+    return teacherNames[code] ?? code;
+  }
 
   final semesters = [
     '2nd Semester',
     '4th Semester',
     '6th Semester',
+    '8th Semester',
+    'PG 2nd Semester',
   ];
 
   String? selectedTeacher;
@@ -42,6 +58,36 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
   bool get isAdmin => userRole == 'admin';
 
   bool get isTeacher => userRole == 'teacher';
+
+  // THEORY SUBJECTS: Codes ending with T
+  List<Map<String, dynamic>> get theorySubjects {
+    final result = subjects.where((subject) {
+      final code = subject['code']?.toString().trim() ?? '';
+      return RegExp(r'T$', caseSensitive: false).hasMatch(code);
+    }).toList();
+
+    result.sort((a, b) =>
+        (a['code']?.toString() ?? '').compareTo(
+          b['code']?.toString() ?? '',
+        ));
+
+    return result;
+  }
+
+  // LAB SUBJECTS: Codes ending with Lab
+  List<Map<String, dynamic>> get labSubjects {
+    final result = subjects.where((subject) {
+      final code = subject['code']?.toString().trim() ?? '';
+      return RegExp(r'Lab$', caseSensitive: false).hasMatch(code);
+    }).toList();
+
+    result.sort((a, b) =>
+        (a['code']?.toString() ?? '').compareTo(
+          b['code']?.toString() ?? '',
+        ));
+
+    return result;
+  }
 
   @override
   void initState() {
@@ -89,18 +135,13 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
       if (role == 'teacher') {
         teacherCode = metadata['teacher_code']?.toString();
 
-        if (teacherCode == null ||
-            !teachers.contains(teacherCode)) {
-          throw Exception(
-            'Teacher profile is not properly configured.',
-          );
+        if (teacherCode == null || !teachers.contains(teacherCode)) {
+          throw Exception('Teacher profile is not properly configured.');
         }
 
         if (membership['department_id'].toString() !=
             metadata['department_id']?.toString()) {
-          throw Exception(
-            'Teacher department information does not match.',
-          );
+          throw Exception('Teacher department information does not match.');
         }
       }
 
@@ -213,9 +254,7 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
     if (selectedTeacher == null ||
         selectedSemester == null ||
         selectedSubject == null) {
-      showMessage(
-        'Select teacher, semester and subject first.',
-      );
+      showMessage('Select teacher, semester and subject first.');
       return;
     }
 
@@ -243,14 +282,11 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
       if (!mounted) return;
 
       setState(() {
-        classRecords =
-            List<Map<String, dynamic>>.from(data);
+        classRecords = List<Map<String, dynamic>>.from(data);
       });
 
       if (classRecords.isEmpty) {
-        showMessage(
-          'No class records found for this selection.',
-        );
+        showMessage('No class records found for this selection.');
       }
     } catch (e) {
       showMessage('Error loading class records: $e');
@@ -301,9 +337,7 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
       if (rows.isEmpty) {
         if (mounted) Navigator.pop(context);
 
-        showMessage(
-          'No attendance records found for this class.',
-        );
+        showMessage('No attendance records found for this class.');
         return;
       }
 
@@ -324,20 +358,16 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
               Map<String, dynamic>.from(student),
       };
 
-      // Explicit dynamic map type fixes the Dart nullability errors.
-
-      final List<Map<String, dynamic>> attendanceRows =
-          rows.map<Map<String, dynamic>>((row) {
-        final student =
-            studentsById[row['student_id'].toString()];
+      final List<Map<String, dynamic>> attendanceRows = rows
+          .map<Map<String, dynamic>>((row) {
+        final student = studentsById[
+            row['student_id'].toString()];
 
         return <String, dynamic>{
           'id': row['id'].toString(),
           'student_id': row['student_id'].toString(),
-          'roll_no':
-              student?['roll_no']?.toString() ?? '-',
-          'name':
-              student?['name']?.toString() ?? 'Student not found',
+          'roll_no': student?['roll_no']?.toString() ?? '-',
+          'name': student?['name']?.toString() ?? 'Student not found',
           'status': row['status'].toString(),
           'original_status': row['status'].toString(),
         };
@@ -380,32 +410,45 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                   .length;
 
               return AlertDialog(
-                title: Text(
-                  'Class ${record['class_number']} Attendance',
-                ),
+                title: const Text('Class Attendance'),
                 content: SizedBox(
                   width: 550,
                   height: MediaQuery.of(context).size.height * 0.65,
                   child: Column(
                     children: [
                       Text(
-                        'Date: ${DateFormat('dd-MM-yyyy').format(DateTime.parse(record['class_date'].toString()))}',
+                        'Date: ${DateFormat('dd-MM-yyyy').format(
+                          DateTime.parse(
+                            record['class_date'].toString(),
+                          ),
+                        )}',
                       ),
-                      Text('Teacher: ${record['teacher']}'),
+
+                      Text(
+                        'Teacher: ${getTeacherName(record['teacher']?.toString())}',
+                        textAlign: TextAlign.center,
+                      ),
+
+                      if ((record['topic']?.toString().trim() ?? '').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Topic: ${record['topic']}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
 
                       const SizedBox(height: 14),
-
-                      // ATTENDANCE SUMMARY
 
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         alignment: WrapAlignment.center,
                         children: [
-                          _summaryChip(
-                            'Total: $total',
-                            Colors.blue,
-                          ),
+                          _summaryChip('Total: $total', Colors.blue),
                           _summaryChip(
                             'Present: $presentCount',
                             Colors.green,
@@ -433,55 +476,103 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
 
                       const SizedBox(height: 8),
 
+                      // RESPONSIVE STUDENT GRID
+                      // Three students per row on wider screens.
+
                       Expanded(
-                        child: ListView.builder(
-                          itemCount: attendanceRows.length,
-                          itemBuilder: (context, index) {
-                            final student = attendanceRows[index];
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final crossAxisCount =
+                                constraints.maxWidth >= 550
+                                    ? 3
+                                    : constraints.maxWidth >= 360
+                                        ? 2
+                                        : 1;
 
-                            final isPresent =
-                                student['status'] == 'Present';
-
-                            final status =
-                                student['status'].toString();
-
-                            return Card(
-                              margin: const EdgeInsets.only(
-                                bottom: 6,
+                            return GridView.builder(
+                              itemCount: attendanceRows.length,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: crossAxisCount,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                                childAspectRatio:
+                                    crossAxisCount == 3 ? 2.0 : 2.8,
                               ),
-                              child: CheckboxListTile(
-                                value: isPresent,
-                                activeColor: Colors.green,
-                                onChanged: saving
-                                    ? null
-                                    : (value) {
-                                        setDialogState(() {
-                                          student['status'] =
-                                              value == true
-                                                  ? 'Present'
-                                                  : 'Absent';
-                                        });
-                                      },
-                                title: Text(
-                                  '${student['roll_no']} - ${student['name']}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
+                              itemBuilder: (context, index) {
+                                final student = attendanceRows[index];
+
+                                final isPresent =
+                                    student['status'] == 'Present';
+
+                                final status =
+                                    student['status'].toString();
+
+                                return Card(
+                                  margin: EdgeInsets.zero,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          value: isPresent,
+                                          activeColor: Colors.green,
+                                          visualDensity:
+                                              VisualDensity.compact,
+                                          onChanged: saving
+                                              ? null
+                                              : (value) {
+                                                  setDialogState(() {
+                                                    student['status'] =
+                                                        value == true
+                                                            ? 'Present'
+                                                            : 'Absent';
+                                                  });
+                                                },
+                                        ),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                '${student['roll_no']} - ${student['name']}',
+                                                maxLines: 2,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight:
+                                                      FontWeight.w600,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                status,
+                                                style: TextStyle(
+                                                  color: status == 'Present'
+                                                      ? Colors.green
+                                                      : status == 'Absent'
+                                                          ? Colors.red
+                                                          : Colors.orange,
+                                                  fontWeight:
+                                                      FontWeight.w600,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                subtitle: Text(
-                                  status,
-                                  style: TextStyle(
-                                    color: status == 'Present'
-                                        ? Colors.green
-                                        : status == 'Absent'
-                                            ? Colors.red
-                                            : Colors.orange,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                controlAffinity:
-                                    ListTileControlAffinity.leading,
-                              ),
+                                );
+                              },
                             );
                           },
                         ),
@@ -524,8 +615,8 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                                   await supabase
                                       .from('attendance')
                                       .update({
-                                    'status': student['status'],
-                                  })
+                                        'status': student['status'],
+                                      })
                                       .eq(
                                         'id',
                                         student['id'] as Object,
@@ -614,15 +705,14 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
     Map<String, dynamic> record,
   ) async {
     final sessionId = record['id'].toString();
-    final classNumber = record['class_number'].toString();
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Class?'),
-        content: Text(
-          'Are you sure you want to delete Class $classNumber '
-          'and its attendance records? This action cannot be undone.',
+        content: const Text(
+          'Are you sure you want to delete this class and its attendance records? '
+          'This action cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -652,15 +742,13 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
     try {
       await supabase.rpc(
         'delete_class_session',
-        params: {
-          'p_session_id': sessionId,
-        },
+        params: {'p_session_id': sessionId},
       );
 
       if (!mounted) return;
 
       showMessage(
-        'Class $classNumber deleted successfully.',
+        'Class deleted successfully.',
       );
 
       await loadClassRecords();
@@ -702,41 +790,39 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
       children: classRecords.map((record) {
         final sessionId = record['id'].toString();
 
-        final classNumber =
-            record['class_number'].toString();
-
-        final teacher = record['teacher'].toString();
+        final teacher = getTeacherName(record['teacher']?.toString());
 
         final date = DateFormat('dd-MM-yyyy').format(
           DateTime.parse(record['class_date'].toString()),
         );
 
-        final isDeleting =
-            deletingSessionId == sessionId;
+        final isDeleting = deletingSessionId == sessionId;
 
         final paper = subjects.firstWhere(
           (s) => s['id'].toString() == selectedSubject,
           orElse: () => {'code': 'Selected paper'},
         )['code'];
 
+        final topic = record['topic']?.toString().trim() ?? '';
+
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
             onTap: () => showAttendanceDetails(record),
-            leading: CircleAvatar(
-              child: Text(classNumber),
-            ),
-            title: Text(
-              'Class $classNumber',
-              style: const TextStyle(
+            title: const Text(
+              'Class',
+              style: TextStyle(
                 fontWeight: FontWeight.bold,
               ),
             ),
             subtitle: Text(
-              'Date: $date\n'
-              'Teacher: $teacher\n'
-              'Paper: $paper\n'
-              'Tap to view and edit attendance',
+              [
+                'Date: $date',
+                'Teacher: $teacher',
+                'Paper: $paper',
+                if (topic.isNotEmpty) 'Topic: $topic',
+                'Tap to view and edit attendance',
+              ].join('\n'),
             ),
             isThreeLine: true,
             trailing: isDeleting
@@ -812,9 +898,7 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
         padding: const EdgeInsets.all(16),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 850,
-            ),
+            constraints: const BoxConstraints(maxWidth: 850),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -836,9 +920,8 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                     runSpacing: 4,
                     children: teachers.map((teacher) {
                       return selectionCheckbox(
-                        title: teacher,
-                        selected:
-                            selectedTeacher == teacher,
+                        title: getTeacherName(teacher),
+                        selected: selectedTeacher == teacher,
                         onTap: () {
                           setState(() {
                             selectedTeacher = teacher;
@@ -850,13 +933,11 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                   )
                 else
                   Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 8,
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Chip(
                       avatar: const Icon(Icons.person),
                       label: Text(
-                        'Logged-in Teacher: $selectedTeacher',
+                        'Logged-in Teacher: ${getTeacherName(selectedTeacher)}',
                       ),
                     ),
                   ),
@@ -881,8 +962,7 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                   children: semesters.map((semester) {
                     return selectionCheckbox(
                       title: semester,
-                      selected:
-                          selectedSemester == semester,
+                      selected: selectedSemester == semester,
                       onTap: () {
                         setState(() {
                           selectedSemester = semester;
@@ -919,28 +999,78 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                     'Select a semester to load papers.',
                   ),
 
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: subjects.map((subject) {
-                    final code =
-                        subject['code'].toString();
+                if (!loadingSubjects &&
+                    selectedSemester != null &&
+                    subjects.isNotEmpty) ...[
+                  // FIRST ROW: THEORY PAPERS
 
-                    final id =
-                        subject['id'].toString();
+                  const Padding(
+                    padding: EdgeInsets.only(
+                      top: 8,
+                      bottom: 2,
+                    ),
+                    child: Text(
+                      'Theory Papers',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
 
-                    return selectionCheckbox(
-                      title: code,
-                      selected: selectedSubject == id,
-                      onTap: () {
-                        setState(() {
-                          selectedSubject = id;
-                          classRecords = [];
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: theorySubjects.map((subject) {
+                      final code = subject['code'].toString();
+                      final id = subject['id'].toString();
+
+                      return selectionCheckbox(
+                        title: code,
+                        selected: selectedSubject == id,
+                        onTap: () {
+                          setState(() {
+                            selectedSubject = id;
+                            classRecords = [];
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+
+                  const Divider(height: 20),
+
+                  // SECOND ROW: LAB PAPERS
+
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      'Lab Papers',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: labSubjects.map((subject) {
+                      final code = subject['code'].toString();
+                      final id = subject['id'].toString();
+
+                      return selectionCheckbox(
+                        title: code,
+                        selected: selectedSubject == id,
+                        onTap: () {
+                          setState(() {
+                            selectedSubject = id;
+                            classRecords = [];
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
 
                 const SizedBox(height: 20),
 
@@ -949,16 +1079,15 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: loadingRecords ||
+                    onPressed:
+                        loadingRecords ||
                             selectedTeacher == null ||
                             selectedSemester == null ||
                             selectedSubject == null
                         ? null
                         : loadClassRecords,
                     icon: const Icon(Icons.search),
-                    label: const Text(
-                      'View Class Records',
-                    ),
+                    label: const Text('View Class Records'),
                   ),
                 ),
 
@@ -968,7 +1097,7 @@ class _ClassRecordsScreenState extends State<ClassRecordsScreen> {
 
                 if (selectedTeacher != null)
                   Text(
-                    'Class Records - $selectedTeacher',
+                    'Class Records - ${getTeacherName(selectedTeacher)}',
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,

@@ -1,5 +1,8 @@
 {
   "projects": {
-    "default": "statistics-attendence"
-  }
+    "default": "statistics-attendence",
+    "statistics-attendence": "statistics-attendence"
+  },
+  "targets": {},
+  "etags": {}
 }

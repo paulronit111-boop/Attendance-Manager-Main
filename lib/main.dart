@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -23,10 +22,7 @@ class AttendanceApp extends StatelessWidget {
       title: 'Statistics Department Attendance',
       debugShowCheckedModeBanner: false,
 
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: Colors.indigo,
-      ),
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
 
       home: const AuthWrapper(),
     );
@@ -41,8 +37,7 @@ class AuthWrapper extends StatelessWidget {
     return StreamBuilder<AuthState>(
       stream: Supabase.instance.client.auth.onAuthStateChange,
       builder: (context, snapshot) {
-        final session =
-            Supabase.instance.client.auth.currentSession;
+        final session = Supabase.instance.client.auth.currentSession;
 
         if (session != null) {
           return const DashboardScreen();

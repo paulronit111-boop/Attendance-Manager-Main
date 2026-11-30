@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
@@ -17,12 +16,16 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   List<Map<String, dynamic>> students = [];
 
-  String selectedSemester = '2nd Semester';
-  String selectedGroup = 'DSC';
+  static const String allSemesters = 'All Semesters';
+  static const String allGroups = 'All Groups';
+
+  String selectedSemester = allSemesters;
+  String selectedGroup = allGroups;
 
   String? departmentId;
-  bool isDepartmentAdmin = false;
 
+  bool isDepartmentAdmin = false;
+  bool isAccessDenied = false;
   bool isLoading = false;
   bool isImporting = false;
 
@@ -30,9 +33,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
     '2nd Semester',
     '4th Semester',
     '6th Semester',
+    '8th Semester',
+    'PG 2nd Semester',
   ];
 
-  final List<String> groups = ['DSC', 'DSM'];
+  final List<String> groups = ['DSC', 'DSM', 'SEC', 'ELE'];
+
+  List<String> get semesterFilters => [allSemesters, ...semesters];
+
+  List<String> get groupFilters => [allGroups, ...groups];
 
   @override
   void initState() {
@@ -43,9 +52,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
   void showMessage(String message) {
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   // --------------------------------------------------
@@ -66,49 +74,76 @@ class _StudentsScreenState extends State<StudentsScreen> {
         .maybeSingle();
 
     if (membership == null) {
-      throw Exception(
-        'You are not registered as a department member.',
-      );
+      throw Exception('You are not registered as a department member.');
     }
 
     return Map<String, dynamic>.from(membership);
   }
 
   // --------------------------------------------------
-  // LOAD STUDENTS
+  // LOAD STUDENTS - ADMIN ONLY
   // --------------------------------------------------
 
   Future<void> loadStudents() async {
     if (!mounted) return;
 
-    setState(() => isLoading = true);
+    setState(() {
+      isLoading = true;
+    });
 
     try {
       final access = await getDepartmentAccess();
 
       final deptId = access['department_id'].toString();
-      final role = access['role'].toString();
+      final role = access['role']?.toString().trim().toLowerCase();
 
-      final data = await supabase
+      // Teachers cannot access this screen.
+      if (role != 'admin') {
+        if (!mounted) return;
+
+        setState(() {
+          isDepartmentAdmin = false;
+          isAccessDenied = true;
+          students = [];
+        });
+
+        return;
+      }
+
+      var query = supabase
           .from('students')
           .select()
-          .eq('department_id', deptId)
-          .eq('semester', selectedSemester)
-          .eq('student_group', selectedGroup)
-          .order('roll_no');
+          .eq('department_id', deptId);
+
+      // Apply semester filter only when a specific
+      // semester has been selected.
+      if (selectedSemester != allSemesters) {
+        query = query.eq('semester', selectedSemester);
+      }
+
+      // Apply group filter only when a specific
+      // group has been selected.
+      if (selectedGroup != allGroups) {
+        query = query.eq('student_group', selectedGroup);
+      }
+
+      final data = await query.order('roll_no');
 
       if (!mounted) return;
 
       setState(() {
         departmentId = deptId;
-        isDepartmentAdmin = role == 'admin';
+        isDepartmentAdmin = true;
+        isAccessDenied = false;
         students = List<Map<String, dynamic>>.from(data);
       });
     } catch (e) {
       showMessage('Error loading students: $e');
     } finally {
       if (mounted) {
-        setState(() => isLoading = false);
+        setState(() {
+          isLoading = false;
+        });
       }
     }
   }
@@ -120,9 +155,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<Map<String, dynamic>> requireAdminAccess() async {
     final access = await getDepartmentAccess();
 
-    if (access['role'] != 'admin') {
+    final role = access['role']?.toString().trim().toLowerCase();
+
+    if (role != 'admin') {
       throw Exception(
-        'Only the department administrator can modify student records.',
+        'Only the department administrator can manage student records.',
       );
     }
 
@@ -133,11 +170,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
   // ADD / EDIT STUDENT
   // --------------------------------------------------
 
-  Future<void> showStudentDialog({
-    Map<String, dynamic>? student,
-  }) async {
+  Future<void> showStudentDialog({Map<String, dynamic>? student}) async {
     if (!isDepartmentAdmin) {
-      showMessage('Only the administrator can modify students.');
+      showMessage('Only the administrator can manage students.');
       return;
     }
 
@@ -151,8 +186,21 @@ class _StudentsScreenState extends State<StudentsScreen> {
       text: student?['name']?.toString() ?? '',
     );
 
-    String semester = student?['semester'] ?? selectedSemester;
-    String group = student?['student_group'] ?? selectedGroup;
+    String semester =
+        student?['semester']?.toString() ??
+        (selectedSemester == allSemesters ? semesters.first : selectedSemester);
+
+    String group =
+        student?['student_group']?.toString() ??
+        (selectedGroup == allGroups ? groups.first : selectedGroup);
+
+    if (!semesters.contains(semester)) {
+      semester = semesters.first;
+    }
+
+    if (!groups.contains(group)) {
+      group = groups.first;
+    }
 
     final formKey = GlobalKey<FormState>();
 
@@ -162,9 +210,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
         return StatefulBuilder(
           builder: (context, dialogSetState) {
             return AlertDialog(
-              title: Text(
-                isEditing ? 'Edit Student' : 'Add Student',
-              ),
+              title: Text(isEditing ? 'Edit Student' : 'Add Student'),
               content: SingleChildScrollView(
                 child: Form(
                   key: formKey,
@@ -177,8 +223,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                           labelText: 'Roll Number',
                         ),
                         validator: (value) {
-                          if (value == null ||
-                              value.trim().isEmpty) {
+                          if (value == null || value.trim().isEmpty) {
                             return 'Enter roll number';
                           }
                           return null;
@@ -193,8 +238,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                           labelText: 'Student Name',
                         ),
                         validator: (value) {
-                          if (value == null ||
-                              value.trim().isEmpty) {
+                          if (value == null || value.trim().isEmpty) {
                             return 'Enter student name';
                           }
                           return null;
@@ -270,8 +314,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         throw Exception('Please log in again.');
                       }
 
-                      final deptId =
-                          access['department_id'].toString();
+                      final deptId = access['department_id'].toString();
 
                       final values = {
                         'roll_no': rollController.text.trim(),
@@ -328,9 +371,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   // DELETE STUDENT
   // --------------------------------------------------
 
-  Future<void> deleteStudent(
-    Map<String, dynamic> student,
-  ) async {
+  Future<void> deleteStudent(Map<String, dynamic> student) async {
     if (!isDepartmentAdmin) {
       showMessage('Only the administrator can delete students.');
       return;
@@ -341,9 +382,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Delete Student'),
-          content: Text(
-            'Are you sure you want to delete ${student['name']}?',
-          ),
+          content: Text('Are you sure you want to delete ${student['name']}?'),
           actions: [
             TextButton(
               onPressed: () {
@@ -411,9 +450,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   }
 
   String normalizeHeader(String value) {
-    return value
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
   }
 
   // --------------------------------------------------
@@ -423,6 +460,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> importStudentsFromExcel() async {
     if (!isDepartmentAdmin) {
       showMessage('Only the administrator can import students.');
+      return;
+    }
+
+    // Import requires a specific semester and group.
+    if (selectedSemester == allSemesters || selectedGroup == allGroups) {
+      showMessage(
+        'Please select a specific semester and group before importing.',
+      );
       return;
     }
 
@@ -466,24 +511,13 @@ class _StudentsScreenState extends State<StudentsScreen> {
         final row = sheet.rows[i];
 
         for (int j = 0; j < row.length; j++) {
-          final header = normalizeHeader(
-            cellToString(row[j]),
-          );
+          final header = normalizeHeader(cellToString(row[j]));
 
-          if ([
-            'rollno',
-            'rollnumber',
-            'roll',
-            'rollnum',
-          ].contains(header)) {
+          if (['rollno', 'rollnumber', 'roll', 'rollnum'].contains(header)) {
             rollColumn = j;
           }
 
-          if ([
-            'name',
-            'studentname',
-            'fullname',
-          ].contains(header)) {
+          if (['name', 'studentname', 'fullname'].contains(header)) {
             nameColumn = j;
           }
         }
@@ -507,13 +541,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
       final Map<String, Map<String, dynamic>> uniqueStudents = {};
 
-      for (int i = headerRowIndex + 1;
-          i < sheet.rows.length;
-          i++) {
+      for (int i = headerRowIndex + 1; i < sheet.rows.length; i++) {
         final row = sheet.rows[i];
 
-        if (rollColumn >= row.length ||
-            nameColumn >= row.length) {
+        if (rollColumn >= row.length || nameColumn >= row.length) {
           continue;
         }
 
@@ -524,10 +555,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
           continue;
         }
 
-        uniqueStudents[roll] = {
-          'roll_no': roll,
-          'name': name,
-        };
+        uniqueStudents[roll] = {'roll_no': roll, 'name': name};
       }
 
       final importedStudents = uniqueStudents.values.toList();
@@ -563,18 +591,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   Text(
                     'Total students found: '
                     '${importedStudents.length}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
 
                   const SizedBox(height: 12),
 
                   const Text(
                     'First 10 records:',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.bold),
                   ),
 
                   const SizedBox(height: 8),
@@ -587,17 +611,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
                           DataColumn(label: Text('Roll No')),
                           DataColumn(label: Text('Name')),
                         ],
-                        rows: importedStudents
-                            .take(10)
-                            .map((student) {
+                        rows: importedStudents.take(10).map((student) {
                           return DataRow(
                             cells: [
-                              DataCell(
-                                Text(student['roll_no']),
-                              ),
-                              DataCell(
-                                Text(student['name']),
-                              ),
+                              DataCell(Text(student['roll_no'])),
+                              DataCell(Text(student['name'])),
                             ],
                           );
                         }).toList(),
@@ -661,7 +679,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
   ) async {
     if (!mounted) return;
 
-    setState(() => isImporting = true);
+    if (selectedSemester == allSemesters || selectedGroup == allGroups) {
+      showMessage('Select a specific semester and group before importing.');
+      return;
+    }
+
+    setState(() {
+      isImporting = true;
+    });
 
     try {
       final access = await requireAdminAccess();
@@ -694,27 +719,67 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
         final batch = records.sublist(i, end);
 
-        await supabase.from('students').upsert(
-          batch,
-          onConflict:
-              'department_id,semester,student_group,roll_no',
-        );
+        await supabase
+            .from('students')
+            .upsert(
+              batch,
+              onConflict: 'department_id,semester,student_group,roll_no',
+            );
       }
 
       if (!mounted) return;
 
-      showMessage(
-        '${records.length} students imported successfully.',
-      );
+      showMessage('${records.length} students imported successfully.');
 
       await loadStudents();
     } catch (e) {
       showMessage('Error saving imported students: $e');
     } finally {
       if (mounted) {
-        setState(() => isImporting = false);
+        setState(() {
+          isImporting = false;
+        });
       }
     }
+  }
+
+  // --------------------------------------------------
+  // ACCESS DENIED SCREEN
+  // --------------------------------------------------
+
+  Widget accessDeniedScreen() {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Student Management')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline, size: 65, color: Colors.red),
+              const SizedBox(height: 16),
+              const Text(
+                'Access Denied',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Only the department administrator can access '
+                'Manage Students.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                },
+                child: const Text('Go Back'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   // --------------------------------------------------
@@ -723,9 +788,17 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (isAccessDenied) {
+      return accessDeniedScreen();
+    }
+
+    if (isLoading && !isDepartmentAdmin) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Student Management'),
+        title: const Text('Manage Students'),
         actions: [
           IconButton(
             tooltip: 'Refresh',
@@ -735,9 +808,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
           if (isDepartmentAdmin)
             IconButton(
               tooltip: 'Import from Excel',
-              onPressed: isImporting
-                  ? null
-                  : importStudentsFromExcel,
+              onPressed: isImporting ? null : importStudentsFromExcel,
               icon: const Icon(Icons.upload_file),
             ),
           const SizedBox(width: 8),
@@ -756,72 +827,69 @@ class _StudentsScreenState extends State<StudentsScreen> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            // Semester and group selection.
-            Row(
+            // SEMESTER AND GROUP FILTERS
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
               children: [
-                Expanded(
+                SizedBox(
+                  width: 220,
                   child: DropdownButtonFormField<String>(
                     initialValue: selectedSemester,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Semester',
                       border: OutlineInputBorder(),
                     ),
-                    items: semesters.map((item) {
-                      return DropdownMenuItem(
-                        value: item,
-                        child: Text(item),
-                      );
+                    items: semesterFilters.map((item) {
+                      return DropdownMenuItem(value: item, child: Text(item));
                     }).toList(),
                     onChanged: (value) {
-                      if (value != null) {
-                        setState(() {
-                          selectedSemester = value;
-                        });
+                      if (value == null) return;
 
-                        loadStudents();
-                      }
+                      setState(() {
+                        selectedSemester = value;
+                      });
+
+                      loadStudents();
                     },
                   ),
                 ),
 
-                const SizedBox(width: 12),
-
-                Expanded(
+                SizedBox(
+                  width: 180,
                   child: DropdownButtonFormField<String>(
                     initialValue: selectedGroup,
+                    isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Group',
+                      labelText: 'Student Group',
                       border: OutlineInputBorder(),
                     ),
-                    items: groups.map((item) {
-                      return DropdownMenuItem(
-                        value: item,
-                        child: Text(item),
-                      );
+                    items: groupFilters.map((item) {
+                      return DropdownMenuItem(value: item, child: Text(item));
                     }).toList(),
                     onChanged: (value) {
-                      if (value != null) {
-                        setState(() {
-                          selectedGroup = value;
-                        });
+                      if (value == null) return;
 
-                        loadStudents();
-                      }
+                      setState(() {
+                        selectedGroup = value;
+                      });
+
+                      loadStudents();
                     },
                   ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
 
-            if (isDepartmentAdmin) ...[
+            // EXCEL IMPORT
+            if (isDepartmentAdmin)
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: isImporting
-                      ? null
-                      : importStudentsFromExcel,
+                  onPressed: isImporting ? null : importStudentsFromExcel,
                   icon: const Icon(Icons.file_upload_outlined),
                   label: Text(
                     isImporting
@@ -830,35 +898,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   ),
                 ),
               ),
-            ] else ...[
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        color: Colors.blue,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'You can view department students. '
-                          'Only the administrator can modify records.',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
 
-            if (isImporting)
-              const LinearProgressIndicator(),
+            if (isImporting) const LinearProgressIndicator(),
 
             const SizedBox(height: 16),
 
-            // Student count.
+            // STUDENT COUNT
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -872,63 +917,58 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
             const SizedBox(height: 8),
 
-            // Student list.
+            // STUDENT LIST
             Expanded(
               child: isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(),
-                    )
+                  ? const Center(child: CircularProgressIndicator())
                   : students.isEmpty
-                      ? const Center(
-                          child: Text('No students found.'),
-                        )
-                      : ListView.builder(
-                          itemCount: students.length,
-                          itemBuilder: (context, index) {
-                            final student = students[index];
+                  ? const Center(child: Text('No students found.'))
+                  : ListView.builder(
+                      itemCount: students.length,
+                      itemBuilder: (context, index) {
+                        final student = students[index];
 
-                            return Card(
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  child: Text('${index + 1}'),
-                                ),
-                                title: Text(
-                                  student['name'].toString(),
-                                ),
-                                subtitle: Text(
-                                  'Roll No: ${student['roll_no']}',
-                                ),
-                                trailing: isDepartmentAdmin
-                                    ? Wrap(
-                                        spacing: 4,
-                                        children: [
-                                          IconButton(
-                                            icon: const Icon(
-                                              Icons.edit,
-                                              color: Colors.blue,
-                                            ),
-                                            onPressed: () {
-                                              showStudentDialog(
-                                                student: student,
-                                              );
-                                            },
-                                          ),
-                                          IconButton(
-                                            icon: const Icon(
-                                              Icons.delete,
-                                              color: Colors.red,
-                                            ),
-                                            onPressed: () {
-                                              deleteStudent(student);
-                                            },
-                                          ),
-                                        ],
-                                      )
-                                    : null,
-                              ),
-                            );
-                          },
-                        ),
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(child: Text('${index + 1}')),
+                            title: Text(student['name'].toString()),
+                            subtitle: Text(
+                              'Roll No: ${student['roll_no']}\n'
+                              '${student['semester']} • '
+                              '${student['student_group']}',
+                            ),
+                            isThreeLine: true,
+                            trailing: isDepartmentAdmin
+                                ? Wrap(
+                                    spacing: 4,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Edit',
+                                        icon: const Icon(
+                                          Icons.edit,
+                                          color: Colors.blue,
+                                        ),
+                                        onPressed: () {
+                                          showStudentDialog(student: student);
+                                        },
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete',
+                                        icon: const Icon(
+                                          Icons.delete,
+                                          color: Colors.red,
+                                        ),
+                                        onPressed: () {
+                                          deleteStudent(student);
+                                        },
+                                      ),
+                                    ],
+                                  )
+                                : null,
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
